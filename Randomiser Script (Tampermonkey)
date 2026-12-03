@@ -1,0 +1,469 @@
+
+// ==UserScript==
+// @name         GeoFS Location Randomiser
+// @namespace    https://geofs.com/
+// @version      1.0
+// @description  Teleports your aircraft to random locations around the world in GeoFS; good for exploration.
+// @match        https://geo-fs.com/*
+// @match        https://www.geo-fs.com/*
+// @match        https://beta.geo-fs.com/*
+// @grant        none
+// @run-at       document-idle
+// ==/UserScript==
+
+(async () => {
+  "use strict";
+
+  const LOG = "[Random Flight]";
+
+  console.log(LOG, "Waiting for GeoFS...");
+
+  let G = null;
+
+  for (let i = 0; i < 120; i++) {
+    if (
+      window.geofs &&
+      typeof window.geofs.flyTo === "function" &&
+      document.body &&
+      document.head
+    ) {
+      G = window.geofs;
+      break;
+    }
+
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+
+  if (!G) {
+    console.error(LOG, "GeoFS did not initialise within 60 seconds.");
+    return;
+  }
+
+  console.log(LOG, "GeoFS detected.");
+
+  try {
+    window.GeoFSRandomFlight?.destroy?.();
+  } catch (e) {}
+
+  // ---------------------------------------
+  // STATE
+  // ---------------------------------------
+
+  const state = {
+    busy: false,
+    destroyed: false,
+    lastDestination: null,
+    terrainAvailable: false,
+    minimized: false
+  };
+
+  const sleep = ms =>
+    new Promise(resolve => setTimeout(resolve, ms));
+
+  // ---------------------------------------
+  // RANDOM STATUS MESSAGES
+  // ---------------------------------------
+
+  const teleportMessages = [
+    "Teleporting...",
+    "Warping spacetime...",
+    "Beaming you up...",
+    "Skipping commute...",
+    "Poof!"
+  ];
+
+  const searchMessages = [
+    "Finding a random destination...",
+    "Throwing a dart on a map...",
+    "Playing Maps roulette...",
+    "Following our noses...",
+    "Scouring for locations..."
+  ];
+
+  function randomTeleportMessage() {
+    return teleportMessages[
+      Math.floor(Math.random() * teleportMessages.length)
+    ];
+  }
+
+  function randomSearchMessage() {
+    return searchMessages[
+      Math.floor(Math.random() * searchMessages.length)
+    ];
+  }
+
+  // ---------------------------------------
+  // RANDOM CO-ORDINATES
+  // ---------------------------------------
+
+  function randomPosition() {
+    return {
+      latitude:
+        Math.asin(Math.random() * 2 - 1) * 180 / Math.PI,
+
+      longitude:
+        Math.random() * 360 - 180
+    };
+  }
+
+  // ---------------------------------------
+  // TERRAIN SAMPLING
+  // ---------------------------------------
+
+  async function findRandomDestination() {
+    const Cesium = window.Cesium;
+    const viewer = G.api?.viewer;
+
+    const terrainProvider =
+      viewer?.terrainProvider ||
+      viewer?.scene?.globe?.terrainProvider;
+
+    const candidates = Array.from(
+      { length: 25 },
+      randomPosition
+    );
+
+    if (
+      Cesium &&
+      typeof Cesium.sampleTerrainMostDetailed === "function" &&
+      terrainProvider
+    ) {
+      try {
+        const positions = candidates.map(point =>
+          Cesium.Cartographic.fromDegrees(
+            point.longitude,
+            point.latitude
+          )
+        );
+
+        const sampled =
+          await Cesium.sampleTerrainMostDetailed(
+            terrainProvider,
+            positions
+          );
+
+        if (state.destroyed) return null;
+
+        const results = sampled
+          .map((position, index) => ({
+            ...candidates[index],
+            elevation: position.height
+          }))
+          .filter(point =>
+            Number.isFinite(point.elevation)
+          );
+
+        if (results.length) {
+          state.terrainAvailable = true;
+
+          const land = results.filter(point =>
+            point.elevation > 3
+          );
+
+          if (land.length) {
+            return land[
+              Math.floor(Math.random() * land.length)
+            ];
+          }
+
+          results.sort((a, b) =>
+            b.elevation - a.elevation
+          );
+
+          return results[0];
+        }
+
+      } catch (error) {
+        console.warn(LOG, "Terrain sampling failed:", error);
+      }
+    }
+
+    state.terrainAvailable = false;
+
+    console.warn(LOG, "Using unsampled coordinates.");
+
+    return {
+      ...randomPosition(),
+      elevation: 0
+    };
+  }
+
+  // ---------------------------------------
+  // TELEPORTING
+  // ---------------------------------------
+
+  async function teleport(destination) {
+    if (!destination || state.destroyed) return;
+
+    const altitude =
+      (Number.isFinite(destination.elevation)
+        ? destination.elevation
+        : 0) + 2000;
+
+    const heading = Math.random() * 360;
+
+    const coordinates = [
+      destination.latitude,
+      destination.longitude,
+      altitude,
+      heading,
+      true
+    ];
+
+    console.log(LOG, "Teleporting:", coordinates);
+
+    G.flyTo(coordinates);
+
+    state.lastDestination = {
+      latitude: destination.latitude,
+      longitude: destination.longitude,
+      altitude,
+      heading,
+      terrainChecked: state.terrainAvailable
+    };
+
+    await sleep(2500);
+  }
+
+  // ---------------------------------------
+  // UI
+  // ---------------------------------------
+
+  const style = document.createElement("style");
+
+  style.textContent = `
+    #geofs-random-flight {
+      position: fixed;
+      top: 100px;
+      left: 20px;
+      z-index: 9999999;
+      width: 245px;
+      box-sizing: border-box;
+      padding: 10px;
+      background: #f4f4f4;
+      color: #222;
+      border: 1px solid #999;
+      border-radius: 3px;
+      font: 13px Arial, sans-serif;
+      box-shadow: 0 2px 8px #0003;
+    }
+
+    #geofs-random-flight button {
+      box-sizing: border-box;
+      display: block;
+      width: 100%;
+      margin-top: 7px;
+      padding: 7px;
+      border: 1px solid #aaa;
+      border-radius: 2px;
+      background: #fff;
+      color: #222;
+      font: 13px Arial, sans-serif;
+      cursor: pointer;
+    }
+
+    #geofs-random-flight button:hover {
+      background: #e5e5e5;
+    }
+
+    #geofs-random-flight button:disabled {
+      opacity: .5;
+      cursor: wait;
+    }
+
+    #grf-status {
+      margin-top: 8px;
+      font-size: 11px;
+      color: #555;
+      overflow-wrap: anywhere;
+      line-height: 1.4;
+    }
+
+    #geofs-random-flight #grf-hide {
+      position: absolute;
+      top: 5px;
+      right: 7px;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      margin: 0;
+      border: 0;
+      background: transparent;
+      color: #555;
+      font-size: 14px;
+    }
+
+    #grf-restore {
+      position: fixed;
+      top: 100px;
+      left: 20px;
+      z-index: 9999999;
+      display: none;
+      padding: 7px 10px;
+      border: 1px solid #999;
+      border-radius: 3px;
+      background: #f4f4f4;
+      color: #222;
+      font: bold 11px Arial, sans-serif;
+      cursor: pointer;
+      box-shadow: 0 2px 8px #0003;
+    }
+
+    #grf-restore:hover {
+      background: #e5e5e5;
+    }
+  `;
+
+  const panel = document.createElement("div");
+  panel.id = "geofs-random-flight";
+
+  const heading = document.createElement("div");
+  heading.textContent = "RANDOM FLIGHT";
+  heading.style.cssText =
+    "font-weight:bold;margin-bottom:8px;";
+
+  const hideButton = document.createElement("button");
+  hideButton.id = "grf-hide";
+  hideButton.textContent = "X";
+  hideButton.title = "Minimise panel";
+
+  const button = document.createElement("button");
+  button.textContent = "GENERATE RANDOM LOCATION";
+
+  const status = document.createElement("div");
+  status.id = "grf-status";
+  status.textContent = "Ready";
+
+  panel.append(heading, hideButton, button, status);
+
+  const restoreButton = document.createElement("button");
+  restoreButton.id = "grf-restore";
+  restoreButton.textContent = "RANDOM FLIGHT";
+
+  document.head.appendChild(style);
+  document.body.append(panel, restoreButton);
+
+  function setStatus(message) {
+    status.textContent = message;
+  }
+
+  // ---------------------------------------
+  // PANEL VISIBILITY
+  // ---------------------------------------
+
+  function minimize() {
+    state.minimized = true;
+    panel.style.display = "none";
+    restoreButton.style.display = "block";
+  }
+
+  function restore() {
+    state.minimized = false;
+    panel.style.display = "block";
+    restoreButton.style.display = "none";
+  }
+
+  // ---------------------------------------
+  // GENERATE
+  // ---------------------------------------
+
+  async function generate() {
+    if (state.busy || state.destroyed) return;
+
+    state.busy = true;
+    button.disabled = true;
+    button.textContent = "PLEASE WAIT...";
+
+    try {
+      setStatus(randomSearchMessage());
+
+      const destination = await findRandomDestination();
+
+      if (!destination || state.destroyed) return;
+
+      setStatus(randomTeleportMessage());
+
+      await teleport(destination);
+
+      if (state.destroyed) return;
+
+      setStatus(
+        "Location: " +
+        destination.latitude.toFixed(3) +
+        ", " +
+        destination.longitude.toFixed(3) +
+        (state.terrainAvailable
+          ? " | Land preferred"
+          : " | Terrain unavailable")
+      );
+
+      console.log(LOG, "Teleport completed.");
+
+    } catch (error) {
+      console.error(LOG, error);
+      setStatus("ERROR: Scotty failed to beam you up - try again or contact AviATR72");
+
+    } finally {
+      state.busy = false;
+
+      if (!state.destroyed) {
+        button.disabled = false;
+        button.textContent = "GENERATE RANDOM LOCATION";
+      }
+    }
+  }
+
+  // ---------------------------------------
+  // EVENTS
+  // ---------------------------------------
+
+  hideButton.addEventListener("click", minimize);
+  restoreButton.addEventListener("click", restore);
+  button.addEventListener("click", generate);
+
+  // ---------------------------------------
+  // PUBLIC API
+  // ---------------------------------------
+
+  const api = {
+    generate,
+
+    show() {
+      restore();
+    },
+
+    hide() {
+      minimize();
+    },
+
+    getStatus() {
+      return {
+        busy: state.busy,
+        minimized: state.minimized,
+        terrainAvailable: state.terrainAvailable,
+        lastDestination: state.lastDestination,
+        candidateCount: 25
+      };
+    },
+
+    destroy() {
+      state.destroyed = true;
+      panel.remove();
+      restoreButton.remove();
+      style.remove();
+
+      if (window.GeoFSRandomFlight === api) {
+        delete window.GeoFSRandomFlight;
+      }
+
+      console.log(LOG, "Removed.");
+    }
+  };
+
+  window.GeoFSRandomFlight = api;
+
+  console.log(LOG, "Loaded successfully.");
+  console.log(LOG, "Restore panel: GeoFSRandomFlight.show()");
+  console.log(LOG, "Diagnostics: GeoFSRandomFlight.getStatus()");
+
+})();
