@@ -46,7 +46,7 @@
   } catch (e) {}
 
   // ---------------------------------------
-  // STATE
+  // State
   // ---------------------------------------
 
   const state = {
@@ -61,11 +61,10 @@
     new Promise(resolve => setTimeout(resolve, ms));
 
   // ---------------------------------------
-  // RANDOM STATUS MESSAGES
+  // Random status messages shhh
   // ---------------------------------------
 
   const teleportMessages = [
-    "Teleporting...",
     "Warping spacetime...",
     "Beaming you up...",
     "Skipping commute...",
@@ -73,7 +72,6 @@
   ];
 
   const searchMessages = [
-    "Finding a random destination...",
     "Throwing a dart on a map...",
     "Playing Maps roulette...",
     "Following our noses...",
@@ -81,19 +79,23 @@
   ];
 
   function randomTeleportMessage() {
-    return teleportMessages[
-      Math.floor(Math.random() * teleportMessages.length)
-    ];
+    return Math.random() < 0.9
+      ? "Teleporting..."
+      : teleportMessages[
+          Math.floor(Math.random() * teleportMessages.length)
+        ];
   }
 
   function randomSearchMessage() {
-    return searchMessages[
-      Math.floor(Math.random() * searchMessages.length)
-    ];
+    return Math.random() < 0.9
+      ? "Finding a random destination..."
+      : searchMessages[
+          Math.floor(Math.random() * searchMessages.length)
+        ];
   }
 
   // ---------------------------------------
-  // RANDOM CO-ORDINATES
+  // Random co-ords
   // ---------------------------------------
 
   function randomPosition() {
@@ -107,7 +109,7 @@
   }
 
   // ---------------------------------------
-  // TERRAIN SAMPLING
+  // Terrain samplin
   // ---------------------------------------
 
   async function findRandomDestination() {
@@ -189,7 +191,7 @@
   }
 
   // ---------------------------------------
-  // TELEPORTING
+  // Teleporting
   // ---------------------------------------
 
   async function teleport(destination) {
@@ -348,7 +350,7 @@
   }
 
   // ---------------------------------------
-  // PANEL VISIBILITY
+  // Panel visibility
   // ---------------------------------------
 
   function minimize() {
@@ -414,7 +416,7 @@
   }
 
   // ---------------------------------------
-  // EVENTS
+  // Events
   // ---------------------------------------
 
   hideButton.addEventListener("click", minimize);
@@ -422,7 +424,7 @@
   button.addEventListener("click", generate);
 
   // ---------------------------------------
-  // PUBLIC API
+  // Public API
   // ---------------------------------------
 
   const api = {
@@ -467,3 +469,4 @@
   console.log(LOG, "Diagnostics: GeoFSRandomFlight.getStatus()");
 
 })();
+
